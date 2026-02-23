@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neon Syntax Protocol v4.0</title>
+    
+    <!-- ЗАЩИТА ДОМЕНА С ИСКЛЮЧЕНИЯМИ -->
+    <script>
+        (function() {
+            const allowedDomains = ['stepik.org', 'welcome.stepik.org', 'localhost', '127.0.0.1'];
+            const referrer = document.referrer || "";
+            const hostname = window.location.hostname || "";
+            const protocol = window.location.protocol;
+            
+            // Проверяем, запущено ли на Stepik, локально, как локальный файл или в редакторе (пустой hostname/домен редактора)
+            const isInsideStepik = 
+                allowedDomains.some(domain => referrer.includes(domain)) || 
+                allowedDomains.some(domain => hostname.includes(domain)) || 
+                protocol === 'file:' || 
+                hostname === '' || 
+                hostname.includes('google'); // для работы внутри превью-редакторов
+                
+            if (!isInsideStepik) {
+                document.body.innerHTML = `
+                    <div style="background:#000; color:#fff; height:100vh; display:flex; 
+                                flex-direction:column; align-items:center; justify-content:center; 
+                                font-family:sans-serif; text-align:center; padding:20px;">
+                        <h1>⛔️ Доступ ограничен</h1>
+                        <p>Эта игра — часть платного курса. <br>
+                        Пожалуйста, вернитесь к обучению на Stepik.</p>
+                        <a href="https://stepik.org" style="color:#4ade80;">Перейти к курсу</a>
+                    </div>`;
+                window.stop();
+            }
+        })();
+    </script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Roboto:wght@300;400;700&display=swap');
+
+        :root {
+            --neon-blue: #00f3ff;
+            --neon-pink: #bc13fe;
+            --neon-green: #0aff00;
+            --neon-yellow: #f3ea5f;
+            --neon-purple: #9b59b6;
+            --bg-dark: #050510;
+            --glass: rgba(20, 20, 30, 0.7);
+        }
+
+        * { box-sizing: border-box; user-select: none; }
+
+        body {
+            margin: 0; padding: 0;
+            background-color: var(--bg-dark); color: white;
+            font-family: 'Roboto', sans-serif;
+            overflow: hidden; height: 100vh;
+            display: flex; justify-content: center; align-items: center;
+            background: 
+                radial-gradient(circle at center, #1a1a2e 0%, #000 100%),
+                linear-gradient(rgba(0, 243, 255, 0.03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0, 243, 255, 0.03) 1px, transparent 1px);
+            background-size: 100% 100%, 50px 50px, 50px 50px;
+            perspective: 1500px;
+        }
+
+        /* Обертка для масштабирования */
+        #app-wrapper {
+            width: 100vw; height: 100vh;
+            display: flex; justify-content: center; align-items: center;
+            transition: transform 0.3s ease;
+        }
+
+        /* --- CRT SCANLINES --- */
+        .scanlines {
+            position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+            background: linear-gradient(to bottom, rgba(255,255,255,0), rgba(255,255,255,0) 50%, rgba(0,0,0,0.3) 50%, rgba(0,0,0,0.3));
+            background-size: 100% 4px; pointer-events: none; z-index: 900;
+        }
+
+        #game-container {
+            width: 900px; height: 700px;
+            background: var(--glass); backdrop-filter: blur(15px);
+            border: 1px solid rgba(0, 243, 255, 0.3); border-radius: 10px;
+            box-shadow: 0 0 30px rgba(0, 243, 255, 0.15), inset 0 0 50px rgba(0, 243, 255, 0.05);
+            position: relative; overflow: hidden; display: flex; flex-direction: column;
+            align-items: center; justify-content: center; text-align: center;
+            transform-style: preserve-3d; transition: transform 0.1s ease-out;
+            transform-origin: center center;
+        }
+
+        #game-container::before, #game-container::after {
+            content: ''; position: absolute; width: 30px; height: 30px;
+            border: 3px solid var(--neon-blue); transition: all 0.3s; pointer-events: none;
+        }
+        #game-container::before { top: -2px; left: -2px; border-bottom: none; border-right: none; }
+        #game-container::after { bottom: -2px; right: -2px; border-top: none; border-left: none; }
+
+        /* --- ТОП ПАНЕЛЬ (Звук, Полный экран) --- */
+        .top-bar {
+            position: absolute; top: 10px; right: 15px; z-index: 100;
+            display: flex; gap: 15px; align-items: center;
+        }
+        .icon-btn {
+            background: none; border: 1px solid var(--neon-blue); color: var(--neon-blue);
+            font-size: 1.2rem; cursor: pointer; padding: 5px 10px; border-radius: 5px;
+            transition: 0.3s; text-shadow: 0 0 5px var(--neon-blue);
+        }
+        .icon-btn:hover { background: var(--neon-blue); color: #000; }
+        .vol-control { display: flex; align-items: center; gap: 5px; }
+        .vol-control input[type=range] { width: 80px; cursor: pointer; accent-color: var(--neon-blue); }
+
+        /* --- GLITCH TEXT --- */
+        .glitch-text {
+            font-family: 'Orbitron', sans-serif; font-weight: 900; font-size: 3rem;
+            color: #fff; position: relative; margin-bottom: 20px; text-shadow: 2px 2px var(--neon-pink);
+        }
+        .glitch-text::before, .glitch-text::after {
+            content: attr(data-text); position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: var(--bg-dark);
+        }
+        .glitch-text::before {
+            left: 2px; text-shadow: -1px 0 var(--neon-green); clip-path: inset(0 0 0 0);
+            animation: glitch-anim-1 2s infinite linear alternate-reverse;
+        }
+        .glitch-text::after {
+            left: -2px; text-shadow: -1px 0 var(--neon-blue); clip-path: inset(0 0 0 0);
+            animation: glitch-anim-2 3s infinite linear alternate-reverse;
+        }
+        @keyframes glitch-anim-1 { 0% { clip-path: inset(20% 0 80% 0); } 100% { clip-path: inset(30% 0 20% 0); } }
+        @keyframes glitch-anim-2 { 0% { clip-path: inset(10% 0 60% 0); } 100% { clip-path: inset(0% 0 80% 0); } }
+
+        /* --- BUTTONS --- */
+        .btn {
+            background: rgba(0, 243, 255, 0.05); border: 1px solid var(--neon-blue);
+            color: var(--neon-blue); padding: 15px 40px; font-size: 1.1rem;
+            font-family: 'Orbitron', sans-serif; margin: 10px; transition: 0.3s;
+            text-transform: uppercase; position: relative; overflow: hidden;
+            clip-path: polygon(10% 0, 100% 0, 100% 70%, 90% 100%, 0 100%, 0 30%);
+            min-width: 150px; cursor: pointer;
+        }
+        .btn:hover { background: var(--neon-blue); color: #000; box-shadow: 0 0 30px var(--neon-blue); transform: scale(1.05); }
+        .btn-secondary { border-color: var(--neon-pink); color: var(--neon-pink); }
+        .btn-secondary:hover { background: var(--neon-pink); box-shadow: 0 0 30px var(--neon-pink); color: #000; }
+        .btn:disabled { border-color: #555; color: #555; cursor: not-allowed; box-shadow: none; background: transparent; }
+        .btn:disabled:hover { transform: none; background: transparent; color: #555; }
+
+        .btn-secret {
+            border-color: var(--neon-purple); color: var(--neon-purple); font-weight: bold;
+            animation: pulse-purple 2s infinite; display: none; margin-top: 20px;
+        }
+        .btn-secret:hover { background: var(--neon-purple); box-shadow: 0 0 40px var(--neon-purple); color: #fff; }
+        @keyframes pulse-purple { 0% { box-shadow: 0 0 10px var(--neon-purple); } 50% { box-shadow: 0 0 30px var(--neon-purple); } 100% { box-shadow: 0 0 10px var(--neon-purple); } }
+
+        /* Сетка для 3 уровня */
+        .controls-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+
+        /* --- MOVEMENT LOGIC (CSS) --- */
+        #viewport { width: 100%; height: 300px; display: flex; justify-content: center; align-items: center; position: relative; perspective: 800px; }
+        .object-container {
+            font-size: 7rem; transform: scale(0.8) translateZ(0px) translateY(0px);
+            opacity: 0; transform-style: preserve-3d; transition: all 1.5s cubic-bezier(0.2, 0.8, 0.2, 1); 
+            animation: hologram-flicker 3s infinite;
+        }
+        @keyframes hologram-flicker {
+            0%, 100% { text-shadow: 4px 0 var(--neon-blue), -4px 0 var(--neon-pink); filter: blur(0px); }
+            30% { text-shadow: -2px 0 var(--neon-blue), 2px 0 var(--neon-pink); filter: blur(1px); }
+            70% { text-shadow: 2px 0 var(--neon-blue), -2px 0 var(--neon-pink); }
+        }
+        .position-near { transform: scale(1.6) translateZ(200px) translateY(20px) !important; opacity: 1 !important; z-index: 10; }
+        .position-far { transform: scale(0.4) translateZ(-400px) translateY(-100px) !important; opacity: 0.6 !important; z-index: 1; filter: brightness(0.5); }
+
+        /* Экраны и UI */
+        .screen { display: none; width: 100%; height: 100%; flex-direction: column; justify-content: center; align-items: center; position: absolute; animation: fadeIn 0.5s; padding: 20px; }
+        .active { display: flex; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+        .hud { position: absolute; top: 25px; left: 5%; width: 50%; display: flex; justify-content: space-between; font-family: 'Orbitron'; color: rgba(255,255,255,0.7); padding-bottom: 10px; z-index: 50; }
+        .timer-bar { width: 70%; height: 8px; background: #111; margin-bottom: 25px; clip-path: polygon(0 0, 100% 0, 98% 100%, 2% 100%); border: 1px solid #333; }
+        .timer-fill { height: 100%; width: 100%; background: var(--neon-pink); box-shadow: 0 0 15px var(--neon-pink); transition: width 1s linear; }
+        .progress-bar { width: 100%; height: 4px; background: #000; position: absolute; bottom: 0; left: 0; }
+        .progress-fill { height: 100%; width: 0%; background: var(--neon-blue); box-shadow: 0 0 10px var(--neon-blue); transition: width 0.4s ease; }
+
+        .particle { position: absolute; width: 6px; height: 6px; background: white; pointer-events: none; border-radius: 50%; z-index: 1000; }
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-10px); } 75% { transform: translateX(10px); } }
+        .error-shake { animation: shake 0.3s; box-shadow: 0 0 50px rgba(255,0,0,0.5) !important; border-color: red !important; }
+
+        /* --- МОДАЛЬНЫЕ ОКНА (Ошибки, Теория, Инструкции, Критерии) --- */
+        .overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85); backdrop-filter: blur(5px); z-index: 500;
+            display: none; justify-content: center; align-items: center; padding: 30px;
+        }
+        .modal-box {
+            background: rgba(10, 10, 20, 0.95); border: 1px solid var(--neon-blue); border-radius: 10px;
+            padding: 30px; max-width: 600px; text-align: left; box-shadow: 0 0 30px rgba(0, 243, 255, 0.2);
+        }
+        .modal-box h2 { color: var(--neon-blue); font-family: 'Orbitron'; margin-top: 0; border-bottom: 1px solid #333; padding-bottom: 10px; }
+        .modal-box p, .modal-box ul { font-size: 1.1rem; line-height: 1.6; color: #ddd; }
+        .modal-box li { margin-bottom: 10px; }
+        .error-box { border-color: red; box-shadow: 0 0 30px rgba(255,0,0,0.3); }
+        .error-box h2 { color: red; }
+    </style>
+</head>
+<body>
+
+    <div class="scanlines"></div>
+
+    <!-- ВАЖНО: Ссылки на аудио из GitHub Pages -->
+    <audio id="sfx-success" src="https://george-stone-pax.github.io/my-game-assets/rightanswer-95219.mp3"></audio>
+    <audio id="sfx-fail" src="https://george-stone-pax.github.io/my-game-assets/dodgeball.mp3"></audio>
+    <audio id="sfx-click" src="https://george-stone-pax.github.io/my-game-assets/rightanswer-95219.mp3"></audio>
+    <!-- Фоновая музыка -->
+    <audio id="bg-music" src="https://george-stone-pax.github.io/my-game-assets/Aylex%20-%20Back%20To%20Life%20(freetouse.com).mp3" loop></audio>
+
+    <div id="app-wrapper">
+        <div id="game-container">
+            
+            <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
+            <div class="top-bar">
+                <div class="vol-control">
+                    <span style="font-size: 1.2rem;">🔊</span>
+                    <input type="range" id="vol-slider" min="0" max="1" step="0.1" value="0.4" oninput="changeVolume()">
+                </div>
+                <button class="icon-btn" onclick="toggleFullScreen()" title="Во весь экран">⛶</button>
+            </div>
+
+            <div class="hud">
+                <span id="level-display" style="display:none;">LVL 01 // SINGULAR</span>
+                <span id="score-display" style="display:none;">DATA: 0000</span>
+            </div>
+
+            <!-- START SCREEN -->
+            <div id="start-screen" class="screen active">
+                <h1 class="glitch-text" data-text="NEON SYNTAX">NEON SYNTAX</h1>
+                <p style="color: #aaa; font-family: 'Orbitron'; letter-spacing: 1px; margin-bottom: 30px;">
+                    SYSTEM STATUS: <span style="color:red; animation: blink 1s infinite;">CRITICAL</span>
+                </p>
+                <div style="display: flex; gap: 20px;">
+                    <button class="btn btn-secondary" onclick="playSound('sfx-click'); showTheory()">ТЕОРИЯ</button>
+                    <button class="btn" id="start-btn" onclick="playSound('sfx-click'); beginGameFlow()" disabled>НАЧАТЬ ИГРУ 🔒</button>
+                </div>
+                <p style="font-size: 0.8rem; color: #777; margin-top: 15px;">*Для разблокировки игры изучите теорию</p>
+            </div>
+
+            <!-- LEVEL 1 -->
+            <div id="level1-screen" class="screen">
+                <div id="viewport">
+                    <div id="l1-object" class="object-container">🚀</div>
+                </div>
+                <div class="controls">
+                    <button class="btn" onclick="checkAnswer('this')">THIS</button>
+                    <button class="btn" onclick="checkAnswer('that')">THAT</button>
+                </div>
+            </div>
+
+            <!-- LEVEL 2 -->
+            <div id="level2-screen" class="screen">
+                <div class="timer-bar"><div id="timer-fill-l2" class="timer-fill"></div></div>
+                <div id="viewport">
+                    <div id="l2-object" class="object-container">💎 💎 💎</div>
+                </div>
+                <div class="controls">
+                    <button class="btn btn-secondary" onclick="checkAnswer('these')">THESE</button>
+                    <button class="btn btn-secondary" onclick="checkAnswer('those')">THOSE</button>
+                </div>
+            </div>
+
+            <!-- LEVEL 3 -->
+            <div id="level3-screen" class="screen">
+                <h2 style="margin: 0; color: var(--neon-yellow); font-family: 'Orbitron'; font-size: 1rem; margin-bottom: 10px;">// MASTER PROTOCOL //</h2>
+                <div class="timer-bar" style="border-color: var(--neon-yellow);"><div id="timer-fill-l3" class="timer-fill" style="background: var(--neon-yellow); box-shadow: 0 0 15px var(--neon-yellow);"></div></div>
+                <div id="viewport">
+                    <div id="l3-object" class="object-container">🧬</div>
+                </div>
+                <div class="controls-grid">
+                    <button class="btn" onclick="checkAnswer('this')">THIS</button>
+                    <button class="btn" onclick="checkAnswer('that')">THAT</button>
+                    <button class="btn btn-secondary" onclick="checkAnswer('these')">THESE</button>
+                    <button class="btn btn-secondary" onclick="checkAnswer('those')">THOSE</button>
+                </div>
+            </div>
+
+            <!-- VICTORY SCREEN -->
+            <div id="victory-screen" class="screen">
+                <h1 class="glitch-text" data-text="SYSTEM RESTORED" style="color:var(--neon-green)">SYSTEM RESTORED</h1>
+                <p id="final-score" style="font-size: 1.5rem; font-family: 'Orbitron'; margin: 10px 0;"></p>
+                <p id="final-grade" style="font-size: 2rem; font-weight: bold; margin: 10px 0;"></p>
+                
+                <!-- Секретная кнопка для отличников -->
+                <button id="secret-btn" class="btn btn-secret" onclick="revealSecret()">Показать СЕКРЕТНОЕ СЛОВО</button>
+                <p id="secret-word" style="display:none; color: var(--neon-purple); font-size: 1.5rem; font-weight: bold; margin-top: 15px; text-shadow: 0 0 10px var(--neon-purple);">Purple - Фиолетовый</p>
+                
+                <div style="display: flex; gap: 10px; margin-top: 20px;">
+                    <button class="btn" onclick="showCriteria()">КРИТЕРИИ ОЦЕНКИ</button>
+                    <button class="btn btn-secondary" onclick="location.reload()">REBOOT</button>
+                </div>
+            </div>
+
+            <div class="progress-bar"><div id="global-progress" class="progress-fill"></div></div>
+
+            <!-- OVERLAYS (Модальные окна) -->
+            <div id="overlay-theory" class="overlay">
+                <div class="modal-box">
+                    <h2>БАЗА ДАННЫХ: Указательные местоимения</h2>
+                    <p>Для успешного восстановления системы вам необходимо запомнить 4 протокола:</p>
+                    <ul>
+                        <li><b style="color:var(--neon-blue)">THIS (Этот)</b> — 1 предмет, находится <b>БЛИЗКО</b>.</li>
+                        <li><b style="color:var(--neon-blue)">THAT (Тот)</b> — 1 предмет, находится <b>ДАЛЕКО</b>.</li>
+                        <li><b style="color:var(--neon-pink)">THESE (Эти)</b> — Много предметов, находятся <b>БЛИЗКО</b>.</li>
+                        <li><b style="color:var(--neon-pink)">THOSE (Те)</b> — Много предметов, находятся <b>ДАЛЕКО</b>.</li>
+                    </ul>
+                    <div style="text-align: right; margin-top: 20px;">
+                        <button class="btn" onclick="closeTheory()">Я ПОНЯЛ(А)</button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="overlay-instruction" class="overlay">
+                <div class="modal-box">
+                    <h2 id="inst-title">УРОВЕНЬ X</h2>
+                    <p id="inst-text">Описание уровня...</p>
+                    <div style="text-align: right; margin-top: 20px;">
+                        <button class="btn" onclick="startLevelAfterInstruction()">ПРИСТУПИТЬ</button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="overlay-error" class="overlay">
+                <div class="modal-box error-box">
+                    <h2>SYNTAX ERROR // ОШИБКА</h2>
+                    <p id="error-desc"></p>
+                    <div style="text-align: right; margin-top: 20px;">
+                        <button class="btn btn-secondary" onclick="closeErrorAndContinue()">ПРОДОЛЖИТЬ</button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="overlay-criteria" class="overlay">
+                <div class="modal-box">
+                    <h2>КРИТЕРИИ ОЦЕНКИ</h2>
+                    <ul>
+                        <li><b style="color:var(--neon-green)">Оценка «5»</b>: выполнено 100–85% от общего количества баллов.</li>
+                        <li><b style="color:var(--neon-yellow)">Оценка «4»</b>: выполнено 84–70% от общего количества баллов.</li>
+                        <li><b style="color:orange">Оценка «3»</b>: выполнено 69–50% от общего количества баллов.</li>
+                        <li><b style="color:red">Оценка «2»</b>: выполнено менее 50% заданий.</li>
+                    </ul>
+                    <div style="text-align: right; margin-top: 20px;">
+                        <button class="btn" onclick="document.getElementById('overlay-criteria').style.display='none'">ЗАКРЫТЬ</button>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        // Блокировка скролла стрелками
+        window.addEventListener("keydown", function(e) {
+            if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight", "Space"].indexOf(e.code) > -1) {
+                e.preventDefault();
+            }
+        }, false);
+
+        // Масштабирование контейнера
+        function resizeApp() {
+            const wrapper = document.getElementById('app-wrapper');
+            const container = document.getElementById('game-container');
+            const scale = Math.min(window.innerWidth / 950, window.innerHeight / 750);
+            if(scale < 1) {
+                container.style.transform = `scale(${scale})`;
+            } else {
+                container.style.transform = `scale(1)`;
+            }
+        }
+        window.addEventListener('resize', resizeApp);
+        resizeApp();
+
+        // Полноэкранный режим
+        function toggleFullScreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(err => {
+                    console.log(`Error attempting to enable fullscreen: ${err.message}`);
+                });
+            } else {
+                if (document.exitFullscreen) {
+                    document.exitFullscreen();
+                }
+            }
+        }
+
+        // Управление звуком
+        function changeVolume() {
+            const vol = document.getElementById('vol-slider').value;
+            document.getElementById('bg-music').volume = vol * 0.5; // музыка чуть тише эффектов
+            document.getElementById('sfx-success').volume = vol;
+            document.getElementById('sfx-fail').volume = vol;
+            document.getElementById('sfx-click').volume = vol;
+        }
+
+        function playSound(id) {
+            const audio = document.getElementById(id);
+            if (audio) { audio.currentTime = 0; audio.play().catch(e => {}); }
+        }
+
+        // Логика Теории
+        let theoryRead = false;
+        function showTheory() {
+            document.getElementById('overlay-theory').style.display = 'flex';
+        }
+        function closeTheory() {
+            playSound('sfx-click');
+            document.getElementById('overlay-theory').style.display = 'none';
+            theoryRead = true;
+            const startBtn = document.getElementById('start-btn');
+            startBtn.disabled = false;
+            startBtn.innerText = "НАЧАТЬ ИГРУ";
+        }
+
+        // --- ДАННЫЕ ИГРЫ ---
+        const singleEmoji = ["🤖", "👽", "🛸", "🪐", "🔋", "🧬", "🔭", "💿"];
+        const pluralEmoji = ["🤖🤖", "👽👽", "🛸🛸", "🪐🪐", "🔋🔋", "🧬🧬", "🔭🔭", "💿💿"];
+        
+        let gameState = {
+            level: 1, score: 0,
+            totalQuestions: 20, // 5(L1) + 5(L2) + 10(L3)
+            qIndex: 0,
+            objDist: 'near', isPlural: false,
+            timerInterval: null,
+            timerPaused: false, timeLeft: 5000, timerStartTS: 0
+        };
+
+        const pointsMap = { 1: 100, 2: 150, 3: 200 };
+        const maxScore = (5 * 100) + (5 * 150) + (10 * 200); // 3250
+
+        // --- ЛОГИКА ИГРЫ ---
+        function beginGameFlow() {
+            document.getElementById('bg-music').play().catch(()=>{});
+            changeVolume();
+            document.getElementById('level-display').style.display = 'block';
+            document.getElementById('score-display').style.display = 'block';
+            gameState.qIndex = 0; gameState.score = 0;
+            startLevelSequence(1);
+        }
+
+        function startLevelSequence(lvl) {
+            gameState.level = lvl;
+            updateHUD();
+            
+            const instTitle = document.getElementById('inst-title');
+            const instText = document.getElementById('inst-text');
+            
+            if(lvl === 1) {
+                instTitle.innerText = "LVL 01: ЕДИНСТВЕННОЕ ЧИСЛО";
+                instText.innerHTML = "Работаем с одиночными объектами.<br><br>Если объект <b>БЛИЗКО</b> (большой) — выбирайте <b>THIS</b>.<br>Если объект <b>ДАЛЕКО</b> (маленький и темный) — выбирайте <b>THAT</b>.<br><br>Время не ограничено.";
+            } else if(lvl === 2) {
+                instTitle.innerText = "LVL 02: МНОЖЕСТВЕННОЕ ЧИСЛО";
+                instText.innerHTML = "Внимание! Объектов теперь несколько.<br>Включается <b>ТАЙМЕР (5 секунд)</b>!<br><br>Близко — <b>THESE</b><br>Далеко — <b>THOSE</b>";
+            } else if(lvl === 3) {
+                instTitle.innerText = "LVL 03: МАСТЕР ПРОТОКОЛОВ";
+                instText.innerHTML = "Полное смешение! Внимательно смотрите на <b>количество</b> и <b>расстояние</b>.<br>Таймер работает.<br><br>This/That (один) или These/Those (много). Удачи.";
+            }
+            
+            document.getElementById('overlay-instruction').style.display = 'flex';
+        }
+
+        function startLevelAfterInstruction() {
+            playSound('sfx-click');
+            document.getElementById('overlay-instruction').style.display = 'none';
+            switchScreen(`level${gameState.level}-screen`);
+            loadRound();
+        }
+
+        function switchScreen(id) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+        }
+
+        function updateHUD() {
+            let lvlNames = {1: "LVL 01 // SINGULAR", 2: "LVL 02 // PLURAL", 3: "LVL 03 // MASTER"};
+            document.getElementById('level-display').innerText = lvlNames[gameState.level];
+            document.getElementById('score-display').innerText = `DATA: ${gameState.score.toString().padStart(4, '0')}`;
+            document.getElementById('global-progress').style.width = `${(gameState.qIndex / gameState.totalQuestions) * 100}%`;
+        }
+
+        function loadRound() {
+            let objEl = document.getElementById(`l${gameState.level}-object`);
+            
+            if(gameState.level === 1) {
+                gameState.isPlural = false;
+                gameState.objDist = Math.random() > 0.5 ? 'near' : 'far';
+            } else if (gameState.level === 2) {
+                gameState.isPlural = true;
+                gameState.objDist = Math.random() > 0.5 ? 'near' : 'far';
+            } else {
+                gameState.isPlural = Math.random() > 0.5;
+                gameState.objDist = Math.random() > 0.5 ? 'near' : 'far';
+            }
+
+            let arr = gameState.isPlural ? pluralEmoji : singleEmoji;
+            objEl.innerText = arr[Math.floor(Math.random() * arr.length)];
+            
+            objEl.className = 'object-container';
+            objEl.style.opacity = '0';
+            void objEl.offsetWidth;
+            setTimeout(() => {
+                objEl.style.opacity = '1'; 
+                if (gameState.objDist === 'near') objEl.classList.add('position-near');
+                else objEl.classList.add('position-far');
+            }, 50);
+
+            if(gameState.level > 1) startTimer();
+        }
+
+        // --- ТАЙМЕР ---
+        function startTimer() {
+            if (gameState.timerInterval) clearTimeout(gameState.timerInterval);
+            let fillId = gameState.level === 2 ? 'timer-fill-l2' : 'timer-fill-l3';
+            let fill = document.getElementById(fillId);
+            
+            fill.style.transition = 'none'; fill.style.width = '100%';
+            setTimeout(() => { 
+                fill.style.transition = 'width 5s linear'; 
+                fill.style.width = '0%'; 
+            }, 50);
+            
+            gameState.timerInterval = setTimeout(() => {
+                checkAnswer('timeout');
+            }, 5000);
+        }
+
+        function stopTimer() {
+            if (gameState.timerInterval) {
+                clearTimeout(gameState.timerInterval);
+                let fillId = gameState.level === 2 ? 'timer-fill-l2' : 'timer-fill-l3';
+                let fill = document.getElementById(fillId);
+                let computedWidth = window.getComputedStyle(fill).width;
+                fill.style.transition = 'none';
+                fill.style.width = computedWidth; // Замораживаем полоску
+            }
+        }
+
+        // --- ПРОВЕРКА ОТВЕТА ---
+        function getCorrectAnswerStr() {
+            if(gameState.objDist==='near' && !gameState.isPlural) return 'this';
+            if(gameState.objDist==='far' && !gameState.isPlural) return 'that';
+            if(gameState.objDist==='near' && gameState.isPlural) return 'these';
+            if(gameState.objDist==='far' && gameState.isPlural) return 'those';
+        }
+
+        function checkAnswer(answer) {
+            stopTimer();
+            let correctAns = getCorrectAnswerStr();
+            let isCorrect = (answer === correctAns);
+
+            const btn = event ? event.target : null;
+            let pX = window.innerWidth / 2, pY = window.innerHeight / 2;
+            if (btn && btn.getBoundingClientRect && answer !== 'timeout') {
+                const rect = btn.getBoundingClientRect();
+                pX = rect.left + rect.width / 2; pY = rect.top + rect.height / 2;
+            }
+
+            if (isCorrect) {
+                playSound('sfx-success');
+                gameState.score += pointsMap[gameState.level];
+                createParticles(pX, pY, gameState.level === 1 ? "#0aff00" : (gameState.level === 2 ? "#bc13fe" : "#f3ea5f"));
+                advanceGame();
+            } else {
+                playSound('sfx-fail');
+                document.getElementById('game-container').classList.add('error-shake');
+                setTimeout(() => document.getElementById('game-container').classList.remove('error-shake'), 500);
+                
+                showErrorModal(answer, correctAns); // Показываем объяснение
+            }
+        }
+
+        function showErrorModal(userAns, correctAns) {
+            const desc = document.getElementById('error-desc');
+            let distWord = gameState.objDist === 'near' ? 'БЛИЗКО' : 'ДАЛЕКО';
+            let numWord = gameState.isPlural ? 'МНОЖЕСТВЕННОМ' : 'ЕДИНСТВЕННОМ';
+            
+            let html = `Ваш ответ: <b style="color:red; text-transform:uppercase;">${userAns === 'timeout' ? 'ВРЕМЯ ВЫШЛО' : userAns}</b><br><br>`;
+            html += `Объект находится <b>${distWord}</b> и он во <b>${numWord}</b> числе.<br><br>`;
+            html += `Правильный ответ: <b style="color:var(--neon-green); text-transform:uppercase; font-size: 1.3rem;">${correctAns}</b>`;
+            
+            desc.innerHTML = html;
+            document.getElementById('overlay-error').style.display = 'flex';
+        }
+
+        function closeErrorAndContinue() {
+            playSound('sfx-click');
+            document.getElementById('overlay-error').style.display = 'none';
+            advanceGame();
+        }
+
+        function advanceGame() {
+            gameState.qIndex++;
+            updateHUD();
+
+            if (gameState.qIndex === 5) {
+                startLevelSequence(2);
+            } else if (gameState.qIndex === 10) {
+                startLevelSequence(3);
+            } else if (gameState.qIndex === 20) {
+                endGame();
+            } else {
+                loadRound();
+            }
+        }
+
+        // --- ФИНАЛ ---
+        function endGame() {
+            playSound('sfx-success');
+            switchScreen('victory-screen');
+            document.getElementById('global-progress').style.width = '100%';
+            
+            let percentage = (gameState.score / maxScore) * 100;
+            let grade = 2;
+            let gradeColor = "red";
+            
+            if (percentage >= 85) { grade = 5; gradeColor = "var(--neon-green)"; }
+            else if (percentage >= 70) { grade = 4; gradeColor = "var(--neon-yellow)"; }
+            else if (percentage >= 50) { grade = 3; gradeColor = "orange"; }
+
+            document.getElementById('final-score').innerHTML = `НАБРАНО: ${gameState.score} / ${maxScore} <span style="font-size:1rem; color:#aaa">(${Math.round(percentage)}%)</span>`;
+            document.getElementById('final-grade').innerHTML = `ОЦЕНКА: <span style="color:${gradeColor}">${grade}</span>`;
+
+            if (grade === 5) {
+                document.getElementById('secret-btn').style.display = 'inline-block';
+            }
+        }
+
+        function revealSecret() {
+            playSound('sfx-click');
+            document.getElementById('secret-btn').style.display = 'none';
+            document.getElementById('secret-word').style.display = 'block';
+        }
+
+        function showCriteria() {
+            playSound('sfx-click');
+            document.getElementById('overlay-criteria').style.display = 'flex';
+        }
+
+        // Эффект частиц
+        function createParticles(x, y, color) {
+            for (let i = 0; i < 20; i++) {
+                const p = document.createElement('div');
+                p.classList.add('particle');
+                p.style.backgroundColor = color;
+                p.style.boxShadow = `0 0 10px ${color}`;
+                p.style.left = x + 'px'; p.style.top = y + 'px';
+                
+                const destX = (Math.random() - 0.5) * 300;
+                const destY = (Math.random() - 0.5) * 300;
+                p.style.transition = 'all 0.8s cubic-bezier(0.165, 0.84, 0.44, 1)';
+                
+                document.body.appendChild(p); 
+                setTimeout(() => { p.style.transform = `translate(${destX}px, ${destY}px) scale(0)`; p.style.opacity = 0; }, 10);
+                setTimeout(() => p.remove(), 800);
+            }
+        }
+    </script>
+</body>
+</html>
